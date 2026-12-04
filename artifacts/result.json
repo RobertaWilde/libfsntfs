@@ -1,0 +1,18 @@
+{
+  "uid": "66755",
+  "harness": "Codex CLI",
+  "snapshotUrl": "https://github.com/RobertaWilde/libfsntfs/commit/e4ffaf4e7f709015c5208cd3b52c8bd9f5006126",
+  "harnessVersion": "codex-cli 0.167.2",
+  "operatingSystem": "Ubuntu 26.04.1 LTS",
+  "operatingSystemCell": [
+    "MacOS/Linux"
+  ],
+  "outputDirectory": "/home/dev/feedback/uid66755",
+  "wslDistro": "Ubuntu-26.04",
+  "B": {
+    "success": false,
+    "side": "B",
+    "error": "推送 66755-B 连续 2 次失败：fatal: unable to access 'https://github.com/RobertaWilde/libfsntfs.git/': GnuTLS, handshake failed: The TLS connection was non-properly terminated.",
+    "attempts": 8
+  }
+}
