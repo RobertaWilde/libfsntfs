@@ -12,7 +12,7 @@
   "B": {
     "success": false,
     "side": "B",
-    "error": "推送 66755-B 连续 2 次失败：fatal: unable to access 'https://github.com/RobertaWilde/libfsntfs.git/': GnuTLS, handshake failed: The TLS connection was non-properly terminated.",
+    "error": "由于连接方在一段时间后没有正确答复或连接的主机没有反应，连接尝试失败。 · 错误代码： Wsl/Service/WSAETIMEDOUT",
     "attempts": 8
   }
 }
