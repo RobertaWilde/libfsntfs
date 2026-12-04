@@ -41,6 +41,7 @@
 #include "libfsntfs_mft_attribute_list_entry.h"
 #include "libfsntfs_mft_entry.h"
 #include "libfsntfs_mft_entry_header.h"
+#include "libfsntfs_mft_record_fragment.h"
 #include "libfsntfs_standard_information_values.h"
 #include "libfsntfs_types.h"
 #include "libfsntfs_unused.h"
@@ -235,6 +236,20 @@ int libfsntfs_mft_entry_initialize(
 
 		goto on_error;
 	}
+	if( libcdata_array_initialize(
+	     &( ( *mft_entry )->mft_record_fragments_array ),
+	     0,
+	     error ) != 1 )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_INITIALIZE_FAILED,
+		 "%s: unable to create MFT record fragments array.",
+		 function );
+
+		goto on_error;
+	}
 	( *mft_entry )->file_name_attribute_index            = -1;
 	( *mft_entry )->reparse_point_attribute_index        = -1;
 	( *mft_entry )->security_descriptor_attribute_index  = -1;
@@ -247,6 +262,13 @@ int libfsntfs_mft_entry_initialize(
 on_error:
 	if( *mft_entry != NULL )
 	{
+		if( ( *mft_entry )->mft_record_fragments_array != NULL )
+		{
+			libcdata_array_free(
+			 &( ( *mft_entry )->mft_record_fragments_array ),
+			 NULL,
+			 NULL );
+		}
 		if( ( *mft_entry )->alternate_data_attributes_array != NULL )
 		{
 			libcdata_array_free(
@@ -349,6 +371,20 @@ int libfsntfs_mft_entry_free(
 		/* The alternate_data_attributes_array only contains references that are managed
 		 * by the attributes_array
 		 */
+		if( libcdata_array_free(
+		     &( ( *mft_entry )->mft_record_fragments_array ),
+		     (int (*)(intptr_t **, libcerror_error_t **)) &libfsntfs_mft_record_fragment_free,
+		     error ) != 1 )
+		{
+			libcerror_error_set(
+			 error,
+			 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+			 LIBCERROR_RUNTIME_ERROR_FINALIZE_FAILED,
+			 "%s: unable to free MFT record fragments array.",
+			 function );
+
+			result = -1;
+		}
 		if( libcdata_array_free(
 		     &( ( *mft_entry )->alternate_data_attributes_array ),
 		     NULL,
@@ -1112,6 +1148,19 @@ int libfsntfs_mft_entry_read_attributes(
 	}
 	if( mft_entry->is_empty == 0 )
 	{
+		if( libfsntfs_mft_entry_initialize_mft_record_fragments(
+		     mft_entry,
+		     error ) != 1 )
+		{
+			libcerror_error_set(
+			 error,
+			 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+			 LIBCERROR_RUNTIME_ERROR_INITIALIZE_FAILED,
+			 "%s: unable to initialize MFT record fragments.",
+			 function );
+
+			goto on_error;
+		}
 		if( libfsntfs_mft_entry_read_attributes_data(
 		     mft_entry,
 		     io_handle,
@@ -1201,6 +1250,20 @@ int libfsntfs_mft_entry_read_attributes(
 			}
 			if( attribute_list != NULL )
 			{
+				if( libfsntfs_mft_entry_validate_attribute_list(
+				     mft_entry,
+				     attribute_list,
+				     error ) != 1 )
+				{
+					libcerror_error_set(
+					 error,
+					 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+					 LIBCERROR_RUNTIME_ERROR_GENERIC,
+					 "%s: unable to validate attribute list.",
+					 function );
+
+					goto on_error;
+				}
 				if( libfsntfs_mft_entry_read_attribute_list_data_mft_entries(
 				     mft_entry,
 				     attribute_list,
@@ -1224,6 +1287,29 @@ int libfsntfs_mft_entry_read_attributes(
 				mft_entry->is_corrupted = 1;
 			}
 		}
+		if( libfsntfs_mft_entry_get_mft_record_fragmentation_status(
+		     mft_entry,
+		     &( mft_entry->mft_record_fragmentation_status ),
+		     error ) != 1 )
+		{
+			libcerror_error_set(
+			 error,
+			 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+			 LIBCERROR_RUNTIME_ERROR_GET_FAILED,
+			 "%s: unable to retrieve MFT record fragmentation status.",
+			 function );
+
+			goto on_error;
+		}
+		if( ( mft_entry->mft_record_fragmentation_status & LIBFSNTFS_MFT_RECORD_FRAGMENT_STATUS_INCOMPLETE ) != 0 )
+		{
+			mft_entry->is_corrupted = 1;
+
+			if( mft_entry->data_attribute != NULL )
+			{
+				mft_entry->data_attribute->is_partial = 1;
+			}
+		}
 	}
 	mft_entry->attributes_read = 1;
 
@@ -1245,6 +1331,11 @@ on_error:
 	libcdata_array_empty(
 	 mft_entry->alternate_data_attributes_array,
 	 NULL,
+	 NULL );
+
+	libcdata_array_empty(
+	 mft_entry->mft_record_fragments_array,
+	 (int (*)(intptr_t **, libcerror_error_t **)) &libfsntfs_mft_record_fragment_free,
 	 NULL );
 
 	libcdata_array_empty(
@@ -1429,6 +1520,988 @@ on_error:
 	return( -1 );
 }
 
+/* Initializes the MFT record fragments
+ * Returns 1 if successful or -1 on error
+ */
+int libfsntfs_mft_entry_initialize_mft_record_fragments(
+     libfsntfs_mft_entry_t *mft_entry,
+     libcerror_error_t **error )
+{
+	libfsntfs_mft_record_fragment_t *mft_record_fragment = NULL;
+	static char *function                                = "libfsntfs_mft_entry_initialize_mft_record_fragments";
+	int number_of_fragments                              = 0;
+	int result                                           = 0;
+
+	if( mft_entry == NULL )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_ARGUMENTS,
+		 LIBCERROR_ARGUMENT_ERROR_INVALID_VALUE,
+		 "%s: invalid MFT entry.",
+		 function );
+
+		return( -1 );
+	}
+	if( libcdata_array_get_number_of_entries(
+	     mft_entry->mft_record_fragments_array,
+	     &number_of_fragments,
+	     error ) != 1 )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_GET_FAILED,
+		 "%s: unable to retrieve number of MFT record fragments.",
+		 function );
+
+		return( -1 );
+	}
+	if( number_of_fragments > 0 )
+	{
+		return( 1 );
+	}
+	result = libfsntfs_mft_entry_add_mft_record_fragment(
+	          mft_entry,
+	          mft_entry->file_reference,
+	          1,
+	          &mft_record_fragment,
+	          error );
+
+	if( result != 1 )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_APPEND_FAILED,
+		 "%s: unable to add base MFT record fragment.",
+		 function );
+
+		return( -1 );
+	}
+	mft_record_fragment->is_present = 1;
+
+	return( 1 );
+}
+
+/* Adds an MFT record fragment
+ * Returns 1 if successful, 0 if the fragment already exists or -1 on error
+ */
+int libfsntfs_mft_entry_add_mft_record_fragment(
+     libfsntfs_mft_entry_t *mft_entry,
+     uint64_t file_reference,
+     uint8_t is_base_record,
+     libfsntfs_mft_record_fragment_t **mft_record_fragment,
+     libcerror_error_t **error )
+{
+	libfsntfs_mft_record_fragment_t *safe_mft_record_fragment = NULL;
+	static char *function                                     = "libfsntfs_mft_entry_add_mft_record_fragment";
+	uint64_t mft_entry_index                                  = 0;
+	int entry_index                                           = 0;
+	int number_of_fragments                                   = 0;
+	int result                                                = 0;
+
+	if( mft_entry == NULL )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_ARGUMENTS,
+		 LIBCERROR_ARGUMENT_ERROR_INVALID_VALUE,
+		 "%s: invalid MFT entry.",
+		 function );
+
+		return( -1 );
+	}
+	if( mft_record_fragment == NULL )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_ARGUMENTS,
+		 LIBCERROR_ARGUMENT_ERROR_INVALID_VALUE,
+		 "%s: invalid MFT record fragment.",
+		 function );
+
+		return( -1 );
+	}
+	mft_entry_index = file_reference & 0xffffffffffffUL;
+
+	result = libfsntfs_mft_entry_get_mft_record_fragment_by_file_reference(
+	          mft_entry,
+	          file_reference,
+	          &safe_mft_record_fragment,
+	          error );
+
+	if( result == -1 )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_GET_FAILED,
+		 "%s: unable to retrieve MFT record fragment: %" PRIu64 ".",
+		 function,
+		 mft_entry_index );
+
+		return( -1 );
+	}
+	else if( result == 1 )
+	{
+		*mft_record_fragment = safe_mft_record_fragment;
+
+		return( 0 );
+	}
+	if( libcdata_array_get_number_of_entries(
+	     mft_entry->mft_record_fragments_array,
+	     &number_of_fragments,
+	     error ) != 1 )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_GET_FAILED,
+		 "%s: unable to retrieve number of MFT record fragments.",
+		 function );
+
+		return( -1 );
+	}
+	if( number_of_fragments > INT_MAX )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_VALUE_OUT_OF_BOUNDS,
+		 "%s: number of MFT record fragments value out of bounds.",
+		 function );
+
+		return( -1 );
+	}
+	if( libfsntfs_mft_record_fragment_initialize(
+	     &safe_mft_record_fragment,
+	     file_reference,
+	     is_base_record,
+	     error ) != 1 )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_INITIALIZE_FAILED,
+		 "%s: unable to create MFT record fragment: %" PRIu64 ".",
+		 function,
+		 mft_entry_index );
+
+		return( -1 );
+	}
+	if( libcdata_array_append_entry(
+	     mft_entry->mft_record_fragments_array,
+	     &entry_index,
+	     (intptr_t *) safe_mft_record_fragment,
+	     error ) != 1 )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_APPEND_FAILED,
+		 "%s: unable to append MFT record fragment.",
+		 function );
+
+		libfsntfs_mft_record_fragment_free(
+		 &safe_mft_record_fragment,
+		 NULL );
+
+		return( -1 );
+	}
+	*mft_record_fragment = safe_mft_record_fragment;
+
+	return( 1 );
+}
+
+/* Retrieves an MFT record fragment by file reference
+ * Returns 1 if successful, 0 if not available or -1 on error
+ */
+int libfsntfs_mft_entry_get_mft_record_fragment_by_file_reference(
+     libfsntfs_mft_entry_t *mft_entry,
+     uint64_t file_reference,
+     libfsntfs_mft_record_fragment_t **mft_record_fragment,
+     libcerror_error_t **error )
+{
+	libfsntfs_mft_record_fragment_t *safe_mft_record_fragment = NULL;
+	static char *function                                     = "libfsntfs_mft_entry_get_mft_record_fragment_by_file_reference";
+	uint64_t mft_entry_index                                  = 0;
+	int fragment_index                                        = 0;
+	int number_of_fragments                                   = 0;
+
+	if( mft_entry == NULL )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_ARGUMENTS,
+		 LIBCERROR_ARGUMENT_ERROR_INVALID_VALUE,
+		 "%s: invalid MFT entry.",
+		 function );
+
+		return( -1 );
+	}
+	if( mft_record_fragment == NULL )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_ARGUMENTS,
+		 LIBCERROR_ARGUMENT_ERROR_INVALID_VALUE,
+		 "%s: invalid MFT record fragment.",
+		 function );
+
+		return( -1 );
+	}
+	mft_entry_index = file_reference & 0xffffffffffffUL;
+
+	if( libcdata_array_get_number_of_entries(
+	     mft_entry->mft_record_fragments_array,
+	     &number_of_fragments,
+	     error ) != 1 )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_GET_FAILED,
+		 "%s: unable to retrieve number of MFT record fragments.",
+		 function );
+
+		return( -1 );
+	}
+	for( fragment_index = 0;
+	     fragment_index < number_of_fragments;
+	     fragment_index++ )
+	{
+		if( libcdata_array_get_entry_by_index(
+		     mft_entry->mft_record_fragments_array,
+		     fragment_index,
+		     (intptr_t **) &safe_mft_record_fragment,
+		     error ) != 1 )
+		{
+			libcerror_error_set(
+			 error,
+			 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+			 LIBCERROR_RUNTIME_ERROR_GET_FAILED,
+			 "%s: unable to retrieve MFT record fragment: %d.",
+			 function,
+			 fragment_index );
+
+			return( -1 );
+		}
+		if( safe_mft_record_fragment->mft_entry_index == mft_entry_index )
+		{
+			*mft_record_fragment = safe_mft_record_fragment;
+
+			return( 1 );
+		}
+	}
+	return( 0 );
+}
+
+/* Validates the attribute list entries against the MFT record fragments
+ * Returns 1 if successful or -1 on error
+ */
+int libfsntfs_mft_entry_validate_attribute_list(
+     libfsntfs_mft_entry_t *mft_entry,
+     libfsntfs_mft_attribute_list_t *attribute_list,
+     libcerror_error_t **error )
+{
+	libfsntfs_mft_attribute_list_entry_t *attribute_list_entry = NULL;
+	libfsntfs_mft_record_fragment_t *mft_record_fragment       = NULL;
+	static char *function                                      = "libfsntfs_mft_entry_validate_attribute_list";
+	uint64_t file_reference                                    = 0;
+	uint64_t data_first_vcn                                    = 0;
+	uint64_t mft_entry_index                                   = 0;
+	uint32_t attribute_type                                    = 0;
+	uint16_t identifier                                        = 0;
+	int attribute_list_entry_index                             = 0;
+	int number_of_attribute_list_entries                       = 0;
+	int result                                                 = 0;
+
+	if( mft_entry == NULL )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_ARGUMENTS,
+		 LIBCERROR_ARGUMENT_ERROR_INVALID_VALUE,
+		 "%s: invalid MFT entry.",
+		 function );
+
+		return( -1 );
+	}
+	if( attribute_list == NULL )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_ARGUMENTS,
+		 LIBCERROR_ARGUMENT_ERROR_INVALID_VALUE,
+		 "%s: invalid attribute list.",
+		 function );
+
+		return( -1 );
+	}
+	if( libfsntfs_mft_entry_initialize_mft_record_fragments(
+	     mft_entry,
+	     error ) != 1 )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_INITIALIZE_FAILED,
+		 "%s: unable to initialize MFT record fragments.",
+		 function );
+
+		return( -1 );
+	}
+	if( libfsntfs_mft_attribute_list_get_number_of_entries(
+	     attribute_list,
+	     &number_of_attribute_list_entries,
+	     error ) != 1 )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_GET_FAILED,
+		 "%s: unable to retrieve number of attribute list entries.",
+		 function );
+
+		return( -1 );
+	}
+	for( attribute_list_entry_index = 0;
+	     attribute_list_entry_index < number_of_attribute_list_entries;
+	     attribute_list_entry_index++ )
+	{
+		if( libfsntfs_mft_attribute_list_get_entry_by_index(
+		     attribute_list,
+		     attribute_list_entry_index,
+		     &attribute_list_entry,
+		     error ) != 1 )
+		{
+			libcerror_error_set(
+			 error,
+			 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+			 LIBCERROR_RUNTIME_ERROR_GET_FAILED,
+			 "%s: unable to retrieve attribute list entry: %d.",
+			 function,
+			 attribute_list_entry_index );
+
+			return( -1 );
+		}
+		attribute_type = attribute_list_entry->attribute_type;
+		data_first_vcn = attribute_list_entry->data_first_vcn;
+		file_reference = attribute_list_entry->file_reference;
+		identifier     = attribute_list_entry->identifier;
+		mft_entry_index = file_reference & 0xffffffffffffUL;
+
+		result = libfsntfs_mft_entry_add_mft_record_fragment(
+		          mft_entry,
+		          file_reference,
+		          (uint8_t) ( mft_entry_index == (uint64_t) mft_entry->index ),
+		          &mft_record_fragment,
+		          error );
+
+		if( result == -1 )
+		{
+			libcerror_error_set(
+			 error,
+			 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+			 LIBCERROR_RUNTIME_ERROR_APPEND_FAILED,
+			 "%s: unable to add MFT record fragment: %" PRIu64 ".",
+			 function,
+			 mft_entry_index );
+
+			return( -1 );
+		}
+		if( libfsntfs_mft_record_fragment_add_expected_attribute(
+		     mft_record_fragment,
+		     attribute_type,
+		     identifier,
+		     data_first_vcn,
+		     attribute_list_entry->name,
+		     attribute_list_entry->name_size,
+		     error ) == -1 )
+		{
+			libcerror_error_set(
+			 error,
+			 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+			 LIBCERROR_RUNTIME_ERROR_APPEND_FAILED,
+			 "%s: unable to add expected attribute: %d.",
+			 function,
+			 attribute_list_entry_index );
+
+			return( -1 );
+		}
+	}
+	result = libfsntfs_mft_entry_get_mft_record_fragment_by_file_reference(
+	          mft_entry,
+	          mft_entry->file_reference,
+	          &mft_record_fragment,
+	          error );
+
+	if( result == -1 )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_GET_FAILED,
+		 "%s: unable to retrieve base MFT record fragment.",
+		 function );
+
+		return( -1 );
+	}
+	else if( result == 0 )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_VALUE_MISSING,
+		 "%s: missing base MFT record fragment.",
+		 function );
+
+		return( -1 );
+	}
+	if( libfsntfs_mft_record_fragment_check_attributes(
+	     mft_record_fragment,
+	     mft_entry->attributes_array,
+	     error ) != 1 )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_GENERIC,
+		 "%s: unable to check base MFT record fragment attributes.",
+		 function );
+
+		return( -1 );
+	}
+	return( 1 );
+}
+
+/* Retrieves the number of MFT record fragments
+ * Returns 1 if successful or -1 on error
+ */
+int libfsntfs_mft_entry_get_number_of_mft_record_fragments(
+     libfsntfs_mft_entry_t *mft_entry,
+     int *number_of_fragments,
+     libcerror_error_t **error )
+{
+	static char *function = "libfsntfs_mft_entry_get_number_of_mft_record_fragments";
+
+	if( mft_entry == NULL )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_ARGUMENTS,
+		 LIBCERROR_ARGUMENT_ERROR_INVALID_VALUE,
+		 "%s: invalid MFT entry.",
+		 function );
+
+		return( -1 );
+	}
+	if( libcdata_array_get_number_of_entries(
+	     mft_entry->mft_record_fragments_array,
+	     number_of_fragments,
+	     error ) != 1 )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_GET_FAILED,
+		 "%s: unable to retrieve number of MFT record fragments.",
+		 function );
+
+		return( -1 );
+	}
+	return( 1 );
+}
+
+/* Retrieves a specific MFT record fragment
+ * Returns 1 if successful or -1 on error
+ */
+int libfsntfs_mft_entry_get_mft_record_fragment_by_index(
+     libfsntfs_mft_entry_t *mft_entry,
+     int fragment_index,
+     uint64_t *file_reference,
+     uint64_t *mft_entry_index,
+     uint8_t *is_present,
+     libcerror_error_t **error )
+{
+	libfsntfs_mft_record_fragment_t *mft_record_fragment = NULL;
+	static char *function                                = "libfsntfs_mft_entry_get_mft_record_fragment_by_index";
+
+	if( mft_entry == NULL )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_ARGUMENTS,
+		 LIBCERROR_ARGUMENT_ERROR_INVALID_VALUE,
+		 "%s: invalid MFT entry.",
+		 function );
+
+		return( -1 );
+	}
+	if( file_reference == NULL )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_ARGUMENTS,
+		 LIBCERROR_ARGUMENT_ERROR_INVALID_VALUE,
+		 "%s: invalid file reference.",
+		 function );
+
+		return( -1 );
+	}
+	if( mft_entry_index == NULL )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_ARGUMENTS,
+		 LIBCERROR_ARGUMENT_ERROR_INVALID_VALUE,
+		 "%s: invalid MFT entry index.",
+		 function );
+
+		return( -1 );
+	}
+	if( is_present == NULL )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_ARGUMENTS,
+		 LIBCERROR_ARGUMENT_ERROR_INVALID_VALUE,
+		 "%s: invalid is present value.",
+		 function );
+
+		return( -1 );
+	}
+	if( libcdata_array_get_entry_by_index(
+	     mft_entry->mft_record_fragments_array,
+	     fragment_index,
+	     (intptr_t **) &mft_record_fragment,
+	     error ) != 1 )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_GET_FAILED,
+		 "%s: unable to retrieve MFT record fragment: %d.",
+		 function,
+		 fragment_index );
+
+		return( -1 );
+	}
+	*file_reference  = mft_record_fragment->file_reference;
+	*mft_entry_index = mft_record_fragment->mft_entry_index;
+	*is_present      = mft_record_fragment->is_present;
+
+	return( 1 );
+}
+
+/* Retrieves the MFT record fragmentation status
+ * Returns 1 if successful or -1 on error
+ */
+int libfsntfs_mft_entry_get_mft_record_fragmentation_status(
+     libfsntfs_mft_entry_t *mft_entry,
+     uint32_t *fragmentation_status,
+     libcerror_error_t **error )
+{
+	libfsntfs_mft_record_fragment_t *mft_record_fragment = NULL;
+	static char *function                                = "libfsntfs_mft_entry_get_mft_record_fragmentation_status";
+	int fragment_index                                   = 0;
+	int number_of_fragments                              = 0;
+	int number_of_missing_attributes                     = 0;
+	int result                                           = 0;
+
+	if( mft_entry == NULL )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_ARGUMENTS,
+		 LIBCERROR_ARGUMENT_ERROR_INVALID_VALUE,
+		 "%s: invalid MFT entry.",
+		 function );
+
+		return( -1 );
+	}
+	if( fragmentation_status == NULL )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_ARGUMENTS,
+		 LIBCERROR_ARGUMENT_ERROR_INVALID_VALUE,
+		 "%s: invalid fragmentation status.",
+		 function );
+
+		return( -1 );
+	}
+	if( libcdata_array_get_number_of_entries(
+	     mft_entry->mft_record_fragments_array,
+	     &number_of_fragments,
+	     error ) != 1 )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_GET_FAILED,
+		 "%s: unable to retrieve number of MFT record fragments.",
+		 function );
+
+		return( -1 );
+	}
+	*fragmentation_status = 0;
+
+	if( number_of_fragments == 0 )
+	{
+		return( 1 );
+	}
+	for( fragment_index = 0;
+	     fragment_index < number_of_fragments;
+	     fragment_index++ )
+	{
+		if( libcdata_array_get_entry_by_index(
+		     mft_entry->mft_record_fragments_array,
+		     fragment_index,
+		     (intptr_t **) &mft_record_fragment,
+		     error ) != 1 )
+		{
+			libcerror_error_set(
+			 error,
+			 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+			 LIBCERROR_RUNTIME_ERROR_GET_FAILED,
+			 "%s: unable to retrieve MFT record fragment: %d.",
+			 function,
+			 fragment_index );
+
+			return( -1 );
+		}
+		result = libfsntfs_mft_record_fragment_get_number_of_missing_attributes(
+		          mft_record_fragment,
+		          &number_of_missing_attributes,
+		          error );
+
+		if( result != 1 )
+		{
+			libcerror_error_set(
+			 error,
+			 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+			 LIBCERROR_RUNTIME_ERROR_GET_FAILED,
+			 "%s: unable to retrieve number of missing attributes for MFT record fragment: %d.",
+			 function,
+			 fragment_index );
+
+			return( -1 );
+		}
+		if( ( mft_record_fragment->is_present == 0 )
+		 || ( mft_record_fragment->is_corrupted != 0 )
+		 || ( number_of_missing_attributes > 0 ) )
+		{
+			*fragmentation_status = LIBFSNTFS_MFT_RECORD_FRAGMENT_STATUS_MISSING_SEGMENT
+			                      | LIBFSNTFS_MFT_RECORD_FRAGMENT_STATUS_INCOMPLETE;
+
+			return( 1 );
+		}
+	}
+	*fragmentation_status = LIBFSNTFS_MFT_RECORD_FRAGMENT_STATUS_COMPLETE;
+
+	if( number_of_fragments > 1 )
+	{
+		*fragmentation_status |= LIBFSNTFS_MFT_RECORD_FRAGMENT_STATUS_FRAGMENTED;
+	}
+	return( 1 );
+}
+
+/* Retrieves the number of missing MFT record fragments
+ * Returns 1 if successful or -1 on error
+ */
+int libfsntfs_mft_entry_get_number_of_missing_mft_record_fragments(
+     libfsntfs_mft_entry_t *mft_entry,
+     int *number_of_fragments,
+     libcerror_error_t **error )
+{
+	libfsntfs_mft_record_fragment_t *mft_record_fragment = NULL;
+	static char *function                                = "libfsntfs_mft_entry_get_number_of_missing_mft_record_fragments";
+	int fragment_index                                   = 0;
+	int number_of_mft_record_fragments                   = 0;
+	int number_of_missing_attributes                     = 0;
+	int result                                           = 0;
+
+	if( mft_entry == NULL )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_ARGUMENTS,
+		 LIBCERROR_ARGUMENT_ERROR_INVALID_VALUE,
+		 "%s: invalid MFT entry.",
+		 function );
+
+		return( -1 );
+	}
+	if( number_of_fragments == NULL )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_ARGUMENTS,
+		 LIBCERROR_ARGUMENT_ERROR_INVALID_VALUE,
+		 "%s: invalid number of fragments.",
+		 function );
+
+		return( -1 );
+	}
+	if( libcdata_array_get_number_of_entries(
+	     mft_entry->mft_record_fragments_array,
+	     &number_of_mft_record_fragments,
+	     error ) != 1 )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_GET_FAILED,
+		 "%s: unable to retrieve number of MFT record fragments.",
+		 function );
+
+		return( -1 );
+	}
+	*number_of_fragments = 0;
+
+	for( fragment_index = 0;
+	     fragment_index < number_of_mft_record_fragments;
+	     fragment_index++ )
+	{
+		if( libcdata_array_get_entry_by_index(
+		     mft_entry->mft_record_fragments_array,
+		     fragment_index,
+		     (intptr_t **) &mft_record_fragment,
+		     error ) != 1 )
+		{
+			libcerror_error_set(
+			 error,
+			 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+			 LIBCERROR_RUNTIME_ERROR_GET_FAILED,
+			 "%s: unable to retrieve MFT record fragment: %d.",
+			 function,
+			 fragment_index );
+
+			return( -1 );
+		}
+		result = libfsntfs_mft_record_fragment_get_number_of_missing_attributes(
+		          mft_record_fragment,
+		          &number_of_missing_attributes,
+		          error );
+
+		if( result != 1 )
+		{
+			libcerror_error_set(
+			 error,
+			 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+			 LIBCERROR_RUNTIME_ERROR_GET_FAILED,
+			 "%s: unable to retrieve number of missing attributes for MFT record fragment: %d.",
+			 function,
+			 fragment_index );
+
+			return( -1 );
+		}
+		if( ( mft_record_fragment->is_present == 0 )
+		 || ( mft_record_fragment->is_corrupted != 0 )
+		 || ( number_of_missing_attributes > 0 ) )
+		{
+			*number_of_fragments += 1;
+		}
+	}
+	return( 1 );
+}
+
+/* Retrieves a specific missing MFT record fragment
+ * Returns 1 if successful or -1 on error
+ */
+int libfsntfs_mft_entry_get_missing_mft_record_fragment_by_index(
+     libfsntfs_mft_entry_t *mft_entry,
+     int missing_fragment_index,
+     int *fragment_index,
+     uint64_t *file_reference,
+     uint64_t *mft_entry_index,
+     uint32_t *attribute_type,
+     uint16_t *attribute_identifier,
+     libcerror_error_t **error )
+{
+	libfsntfs_mft_record_fragment_t *mft_record_fragment = NULL;
+	libfsntfs_mft_record_fragment_attribute_t *attribute = NULL;
+	static char *function                                = "libfsntfs_mft_entry_get_missing_mft_record_fragment_by_index";
+	int fragment_iterator                                = 0;
+	int missing_fragment_iterator                        = 0;
+	int number_of_fragments                              = 0;
+	int number_of_missing_attributes                     = 0;
+	int result                                           = 0;
+
+	if( mft_entry == NULL )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_ARGUMENTS,
+		 LIBCERROR_ARGUMENT_ERROR_INVALID_VALUE,
+		 "%s: invalid MFT entry.",
+		 function );
+
+		return( -1 );
+	}
+	if( fragment_index == NULL )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_ARGUMENTS,
+		 LIBCERROR_ARGUMENT_ERROR_INVALID_VALUE,
+		 "%s: invalid fragment index.",
+		 function );
+
+		return( -1 );
+	}
+	if( file_reference == NULL )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_ARGUMENTS,
+		 LIBCERROR_ARGUMENT_ERROR_INVALID_VALUE,
+		 "%s: invalid file reference.",
+		 function );
+
+		return( -1 );
+	}
+	if( mft_entry_index == NULL )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_ARGUMENTS,
+		 LIBCERROR_ARGUMENT_ERROR_INVALID_VALUE,
+		 "%s: invalid MFT entry index.",
+		 function );
+
+		return( -1 );
+	}
+	if( attribute_type == NULL )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_ARGUMENTS,
+		 LIBCERROR_ARGUMENT_ERROR_INVALID_VALUE,
+		 "%s: invalid attribute type.",
+		 function );
+
+		return( -1 );
+	}
+	if( attribute_identifier == NULL )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_ARGUMENTS,
+		 LIBCERROR_ARGUMENT_ERROR_INVALID_VALUE,
+		 "%s: invalid attribute identifier.",
+		 function );
+
+		return( -1 );
+	}
+	if( missing_fragment_index < 0 )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_ARGUMENTS,
+		 LIBCERROR_ARGUMENT_ERROR_VALUE_OUT_OF_BOUNDS,
+		 "%s: invalid missing fragment index value out of bounds.",
+		 function );
+
+		return( -1 );
+	}
+	if( libcdata_array_get_number_of_entries(
+	     mft_entry->mft_record_fragments_array,
+	     &number_of_fragments,
+	     error ) != 1 )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_GET_FAILED,
+		 "%s: unable to retrieve number of MFT record fragments.",
+		 function );
+
+		return( -1 );
+	}
+	for( fragment_iterator = 0;
+	     fragment_iterator < number_of_fragments;
+	     fragment_iterator++ )
+	{
+		if( libcdata_array_get_entry_by_index(
+		     mft_entry->mft_record_fragments_array,
+		     fragment_iterator,
+		     (intptr_t **) &mft_record_fragment,
+		     error ) != 1 )
+		{
+			libcerror_error_set(
+			 error,
+			 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+			 LIBCERROR_RUNTIME_ERROR_GET_FAILED,
+			 "%s: unable to retrieve MFT record fragment: %d.",
+			 function,
+			 fragment_iterator );
+
+			return( -1 );
+		}
+		result = libfsntfs_mft_record_fragment_get_number_of_missing_attributes(
+		          mft_record_fragment,
+		          &number_of_missing_attributes,
+		          error );
+
+		if( result != 1 )
+		{
+			libcerror_error_set(
+			 error,
+			 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+			 LIBCERROR_RUNTIME_ERROR_GET_FAILED,
+			 "%s: unable to retrieve number of missing attributes for MFT record fragment: %d.",
+			 function,
+			 fragment_iterator );
+
+			return( -1 );
+		}
+		if( ( mft_record_fragment->is_present != 0 )
+		 && ( mft_record_fragment->is_corrupted == 0 )
+		 && ( number_of_missing_attributes == 0 ) )
+		{
+			continue;
+		}
+		if( missing_fragment_iterator == missing_fragment_index )
+		{
+			*fragment_index = fragment_iterator;
+			*file_reference = mft_record_fragment->file_reference;
+			*mft_entry_index = mft_record_fragment->mft_entry_index;
+			*attribute_type = 0;
+			*attribute_identifier = 0;
+
+			result = libfsntfs_mft_record_fragment_get_missing_attribute_by_index(
+			          mft_record_fragment,
+			          0,
+			          &attribute,
+			          error );
+
+			if( result == -1 )
+			{
+				libcerror_error_set(
+				 error,
+				 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+				 LIBCERROR_RUNTIME_ERROR_GET_FAILED,
+				 "%s: unable to retrieve missing attribute for MFT record fragment: %d.",
+				 function,
+				 fragment_iterator );
+
+				return( -1 );
+			}
+			else if( result == 1 )
+			{
+				*attribute_type = attribute->attribute_type;
+				*attribute_identifier = attribute->identifier;
+			}
+			return( 1 );
+		}
+		missing_fragment_iterator += 1;
+	}
+	return( 0 );
+}
+
 /* Reads a specific attribute list data MFT entry
  * Returns 1 if successful, 0 if not available or -1 on error
  */
@@ -1444,12 +2517,15 @@ int libfsntfs_mft_entry_read_attribute_list_data_mft_entry_by_index(
 	libfsntfs_mft_attribute_t *data_mft_attribute = NULL;
 	libfsntfs_mft_attribute_t *mft_attribute      = NULL;
 	libfsntfs_mft_entry_t *data_mft_entry         = NULL;
+	libfsntfs_mft_record_fragment_t *mft_record_fragment = NULL;
+	libcerror_error_t *fragment_error             = NULL;
 	static char *function                         = "libfsntfs_mft_entry_read_attribute_list_data_mft_entry_by_index";
 	uint64_t attribute_list_data_mft_entry        = 0;
 	uint64_t base_record_file_reference           = 0;
 	int attribute_index                           = 0;
 	int entry_index                               = 0;
 	int number_of_attributes                      = 0;
+	int result                                    = 0;
 
 	if( mft_entry == NULL )
 	{
@@ -1464,6 +2540,44 @@ int libfsntfs_mft_entry_read_attribute_list_data_mft_entry_by_index(
 	}
 	attribute_list_data_mft_entry = file_reference & 0xffffffffffffUL;
 
+	result = libfsntfs_mft_entry_get_mft_record_fragment_by_file_reference(
+	          mft_entry,
+	          file_reference,
+	          &mft_record_fragment,
+	          error );
+
+	if( result == -1 )
+	{
+		libcerror_error_set(
+		 error,
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_GET_FAILED,
+		 "%s: unable to retrieve MFT record fragment: %" PRIu64 ".",
+		 function,
+		 attribute_list_data_mft_entry );
+
+		return( -1 );
+	}
+	else if( result == 0 )
+	{
+		if( libfsntfs_mft_entry_add_mft_record_fragment(
+		     mft_entry,
+		     file_reference,
+		     (uint8_t) ( attribute_list_data_mft_entry == (uint64_t) mft_entry->index ),
+		     &mft_record_fragment,
+		     error ) != 1 )
+		{
+			libcerror_error_set(
+			 error,
+			 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+			 LIBCERROR_RUNTIME_ERROR_APPEND_FAILED,
+			 "%s: unable to add MFT record fragment: %" PRIu64 ".",
+			 function,
+			 attribute_list_data_mft_entry );
+
+			return( -1 );
+		}
+	}
 #if defined( HAVE_DEBUG_OUTPUT )
 	if( libcnotify_verbose != 0 )
 	{
@@ -1485,36 +2599,48 @@ int libfsntfs_mft_entry_read_attribute_list_data_mft_entry_by_index(
 	     0,
 	     error ) != 1 )
 	{
-		libcerror_error_set(
-		 error,
-		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
-		 LIBCERROR_RUNTIME_ERROR_GET_FAILED,
-		 "%s: unable to retrieve MFT entry: %" PRIu64 ".",
-		 function,
-		 attribute_list_data_mft_entry );
+		libcerror_error_free(
+		 error );
 
-		return( -1 );
+		mft_record_fragment->is_present  = 0;
+		mft_record_fragment->is_corrupted = 1;
+
+		mft_entry->is_corrupted = 1;
+
+		return( 0 );
 	}
-	if( data_mft_entry->header == NULL )
+	if( ( data_mft_entry == NULL )
+	 || ( data_mft_entry->header == NULL ) )
 	{
+		mft_record_fragment->is_present   = 0;
+		mft_record_fragment->is_corrupted = 1;
+
+		mft_entry->is_corrupted = 1;
+
 		return( 0 );
 	}
 	if( libfsntfs_mft_entry_header_get_base_record_file_reference(
 	     data_mft_entry->header,
 	     &base_record_file_reference,
-	     error ) != 1 )
+	     &fragment_error ) != 1 )
 	{
-		libcerror_error_set(
-		 error,
-		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
-		 LIBCERROR_RUNTIME_ERROR_GET_FAILED,
-		 "%s: unable to retrieve base record file reference.",
-		 function );
+		libcerror_error_free(
+		 &fragment_error );
 
-		return( -1 );
+		mft_record_fragment->is_present   = 0;
+		mft_record_fragment->is_corrupted = 1;
+
+		mft_entry->is_corrupted = 1;
+
+		return( 0 );
 	}
 	if( mft_entry->file_reference != base_record_file_reference )
 	{
+		mft_record_fragment->is_present   = 0;
+		mft_record_fragment->is_corrupted = 1;
+
+		mft_entry->is_corrupted = 1;
+
 		return( 0 );
 	}
 	if( libfsntfs_mft_entry_read_attributes_data(
@@ -1522,17 +2648,35 @@ int libfsntfs_mft_entry_read_attribute_list_data_mft_entry_by_index(
 	     io_handle,
 	     data_mft_entry->data,
 	     data_mft_entry->data_size,
+	     &fragment_error ) != 1 )
+	{
+		libcerror_error_free(
+		 &fragment_error );
+
+		mft_record_fragment->is_present   = 1;
+		mft_record_fragment->is_corrupted = 1;
+
+		mft_entry->is_corrupted = 1;
+
+		return( 0 );
+	}
+	if( libfsntfs_mft_record_fragment_check_attributes(
+	     mft_record_fragment,
+	     data_mft_entry->attributes_array,
 	     error ) != 1 )
 	{
 		libcerror_error_set(
 		 error,
-		 LIBCERROR_ERROR_DOMAIN_IO,
-		 LIBCERROR_IO_ERROR_READ_FAILED,
-		 "%s: unable to read attributes.",
-		 function );
+		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+		 LIBCERROR_RUNTIME_ERROR_GENERIC,
+		 "%s: unable to check fragment attributes for MFT entry: %" PRIu64 ".",
+		 function,
+		 attribute_list_data_mft_entry );
 
 		return( -1 );
 	}
+	mft_record_fragment->is_present = 1;
+
 	if( libcdata_array_get_number_of_entries(
 	     data_mft_entry->attributes_array,
 	     &number_of_attributes,

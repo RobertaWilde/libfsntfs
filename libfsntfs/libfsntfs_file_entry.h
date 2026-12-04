@@ -147,6 +147,44 @@ int libfsntfs_file_entry_is_corrupted(
      libfsntfs_file_entry_t *file_entry,
      libcerror_error_t **error );
 
+LIBFSNTFS_EXTERN \
+int libfsntfs_file_entry_get_mft_record_fragmentation_status(
+     libfsntfs_file_entry_t *file_entry,
+     uint32_t *fragmentation_status,
+     libcerror_error_t **error );
+
+LIBFSNTFS_EXTERN \
+int libfsntfs_file_entry_get_number_of_mft_record_fragments(
+     libfsntfs_file_entry_t *file_entry,
+     int *number_of_fragments,
+     libcerror_error_t **error );
+
+LIBFSNTFS_EXTERN \
+int libfsntfs_file_entry_get_mft_record_fragment_by_index(
+     libfsntfs_file_entry_t *file_entry,
+     int fragment_index,
+     uint64_t *file_reference,
+     uint64_t *mft_entry_index,
+     uint8_t *is_present,
+     libcerror_error_t **error );
+
+LIBFSNTFS_EXTERN \
+int libfsntfs_file_entry_get_number_of_missing_mft_record_fragments(
+     libfsntfs_file_entry_t *file_entry,
+     int *number_of_fragments,
+     libcerror_error_t **error );
+
+LIBFSNTFS_EXTERN \
+int libfsntfs_file_entry_get_missing_mft_record_fragment_by_index(
+     libfsntfs_file_entry_t *file_entry,
+     int missing_fragment_index,
+     int *fragment_index,
+     uint64_t *file_reference,
+     uint64_t *mft_entry_index,
+     uint32_t *attribute_type,
+     uint16_t *attribute_identifier,
+     libcerror_error_t **error );
+
 int libfsntfs_internal_file_entry_get_attribute_by_index(
      libfsntfs_internal_file_entry_t *internal_file_entry,
      libfsntfs_mft_entry_t *mft_entry,

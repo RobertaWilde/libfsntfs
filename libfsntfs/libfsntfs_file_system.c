@@ -1157,15 +1157,18 @@ int libfsntfs_file_system_read_security_descriptors(
 	}
 	if( mft_entry == NULL )
 	{
-		libcerror_error_set(
-		 error,
-		 LIBCERROR_ERROR_DOMAIN_RUNTIME,
-		 LIBCERROR_RUNTIME_ERROR_VALUE_MISSING,
-		 "%s: missing MFT entry: %d.",
-		 function,
-		 LIBFSNTFS_MFT_ENTRY_INDEX_SECURE );
-
-		goto on_error;
+		/* Allow a volume with an incomplete $Secure entry to be read.
+		 * Security descriptor information is then not available.
+		 */
+		return( 1 );
+	}
+	if( ( mft_entry->header == NULL )
+	 || ( mft_entry->file_name_attribute_index < 0 ) )
+	{
+		/* Allow a volume with an incomplete $Secure entry to be read.
+		 * Security descriptor information is then not available.
+		 */
+		return( 1 );
 	}
 	if( libfsntfs_mft_entry_get_attribute_by_index(
 	     mft_entry,

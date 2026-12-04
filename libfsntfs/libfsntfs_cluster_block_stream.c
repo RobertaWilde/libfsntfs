@@ -157,6 +157,7 @@ int libfsntfs_cluster_block_stream_initialize_from_data_runs(
 	off64_t attribute_data_vcn_offset            = 0;
 	off64_t calculated_attribute_data_vcn_offset = 0;
 	off64_t data_segment_offset                  = 0;
+	uint8_t is_partial                           = 0;
 	uint16_t attribute_data_flags                = 0;
 	int attribute_index                          = 0;
 	int data_run_index                           = 0;
@@ -249,6 +250,8 @@ int libfsntfs_cluster_block_stream_initialize_from_data_runs(
 
 		goto on_error;
 	}
+	is_partial = data_attribute->is_partial;
+
 	if( libfdata_stream_initialize(
 	     &safe_data_stream,
 	     NULL,
@@ -442,7 +445,9 @@ int libfsntfs_cluster_block_stream_initialize_from_data_runs(
 			goto on_error;
 		}
 	}
-	if( calculated_allocated_data_size != stored_allocated_data_size )
+	if( ( calculated_allocated_data_size != stored_allocated_data_size )
+	 && ( ( is_partial == 0 )
+	  || ( calculated_allocated_data_size > stored_allocated_data_size ) ) )
 	{
 		libcerror_error_set(
 		 error,

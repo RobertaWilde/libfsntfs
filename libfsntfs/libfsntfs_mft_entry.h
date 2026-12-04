@@ -35,6 +35,7 @@
 #include "libfsntfs_mft_attribute.h"
 #include "libfsntfs_mft_attribute_list.h"
 #include "libfsntfs_mft_entry_header.h"
+#include "libfsntfs_mft_record_fragment.h"
 
 #if defined( __cplusplus )
 extern "C" {
@@ -75,6 +76,14 @@ struct libfsntfs_mft_entry
 	/* The attribute list
 	 */
 	libfsntfs_mft_attribute_list_t *attribute_list;
+
+	/* The MFT record fragments array
+	 */
+	libcdata_array_t *mft_record_fragments_array;
+
+	/* The MFT record fragmentation status
+	 */
+	uint32_t mft_record_fragmentation_status;
 
 	/* The default (nameless) $DATA attribute
 	 */
@@ -194,6 +203,61 @@ int libfsntfs_mft_entry_read_attribute_list_data_mft_entries(
      libfsntfs_io_handle_t *io_handle,
      libbfio_handle_t *file_io_handle,
      libfdata_vector_t *mft_entry_vector,
+     libcerror_error_t **error );
+
+int libfsntfs_mft_entry_initialize_mft_record_fragments(
+     libfsntfs_mft_entry_t *mft_entry,
+     libcerror_error_t **error );
+
+int libfsntfs_mft_entry_add_mft_record_fragment(
+     libfsntfs_mft_entry_t *mft_entry,
+     uint64_t file_reference,
+     uint8_t is_base_record,
+     libfsntfs_mft_record_fragment_t **mft_record_fragment,
+     libcerror_error_t **error );
+
+int libfsntfs_mft_entry_get_mft_record_fragment_by_file_reference(
+     libfsntfs_mft_entry_t *mft_entry,
+     uint64_t file_reference,
+     libfsntfs_mft_record_fragment_t **mft_record_fragment,
+     libcerror_error_t **error );
+
+int libfsntfs_mft_entry_validate_attribute_list(
+     libfsntfs_mft_entry_t *mft_entry,
+     libfsntfs_mft_attribute_list_t *attribute_list,
+     libcerror_error_t **error );
+
+int libfsntfs_mft_entry_get_number_of_mft_record_fragments(
+     libfsntfs_mft_entry_t *mft_entry,
+     int *number_of_fragments,
+     libcerror_error_t **error );
+
+int libfsntfs_mft_entry_get_mft_record_fragment_by_index(
+     libfsntfs_mft_entry_t *mft_entry,
+     int fragment_index,
+     uint64_t *file_reference,
+     uint64_t *mft_entry_index,
+     uint8_t *is_present,
+     libcerror_error_t **error );
+
+int libfsntfs_mft_entry_get_mft_record_fragmentation_status(
+     libfsntfs_mft_entry_t *mft_entry,
+     uint32_t *fragmentation_status,
+     libcerror_error_t **error );
+
+int libfsntfs_mft_entry_get_number_of_missing_mft_record_fragments(
+     libfsntfs_mft_entry_t *mft_entry,
+     int *number_of_fragments,
+     libcerror_error_t **error );
+
+int libfsntfs_mft_entry_get_missing_mft_record_fragment_by_index(
+     libfsntfs_mft_entry_t *mft_entry,
+     int missing_fragment_index,
+     int *fragment_index,
+     uint64_t *file_reference,
+     uint64_t *mft_entry_index,
+     uint32_t *attribute_type,
+     uint16_t *attribute_identifier,
      libcerror_error_t **error );
 
 int libfsntfs_mft_entry_is_empty(

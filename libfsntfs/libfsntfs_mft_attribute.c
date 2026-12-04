@@ -2059,6 +2059,7 @@ int libfsntfs_mft_attribute_get_data_extents_array(
 	size64_t stored_allocated_data_size          = 0;
 	off64_t attribute_data_vcn_offset            = 0;
 	off64_t calculated_attribute_data_vcn_offset = 0;
+	uint8_t is_partial                           = 0;
 	int attribute_index                          = 0;
 	int data_run_index                           = 0;
 	int entry_index                              = 0;
@@ -2122,6 +2123,8 @@ int libfsntfs_mft_attribute_get_data_extents_array(
 
 		goto on_error;
 	}
+	is_partial = mft_attribute->is_partial;
+
 	if( libcdata_array_initialize(
 	     &safe_data_extents_array,
 	     0,
@@ -2311,7 +2314,9 @@ int libfsntfs_mft_attribute_get_data_extents_array(
 			goto on_error;
 		}
 	}
-	if( calculated_allocated_data_size != stored_allocated_data_size )
+	if( ( calculated_allocated_data_size != stored_allocated_data_size )
+	 && ( ( is_partial == 0 )
+	  || ( calculated_allocated_data_size > stored_allocated_data_size ) ) )
 	{
 		libcerror_error_set(
 		 error,

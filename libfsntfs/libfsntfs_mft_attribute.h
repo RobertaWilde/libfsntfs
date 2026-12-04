@@ -105,6 +105,10 @@ struct libfsntfs_mft_attribute
 	/* The next attribute in an attribute chain
 	 */
 	libfsntfs_mft_attribute_t *next_attribute;
+
+	/* Value to indicate the attribute chain is incomplete
+	 */
+	uint8_t is_partial;
 };
 
 int libfsntfs_mft_attribute_initialize(

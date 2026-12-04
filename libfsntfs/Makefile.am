@@ -94,6 +94,7 @@ libfsntfs_la_SOURCES = \
 	libfsntfs_mft_attribute_list_entry.c libfsntfs_mft_attribute_list_entry.h \
 	libfsntfs_mft_entry.c libfsntfs_mft_entry.h \
 	libfsntfs_mft_entry_header.c libfsntfs_mft_entry_header.h \
+	libfsntfs_mft_record_fragment.c libfsntfs_mft_record_fragment.h \
 	libfsntfs_mft_metadata_file.c libfsntfs_mft_metadata_file.h \
 	libfsntfs_name.c libfsntfs_name.h \
 	libfsntfs_notify.c libfsntfs_notify.h \

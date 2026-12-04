@@ -77,6 +77,27 @@ enum LIBFSNTFS_FILE_ATTRIBUTE_FLAGS
 	LIBFSNTFS_FILE_ATTRIBUTE_FLAG_VIRTUAL			= 0x00010000UL
 };
 
+/* The MFT record fragment status values
+ */
+enum LIBFSNTFS_MFT_RECORD_FRAGMENT_STATUS
+{
+	/* The MFT record and all its fragments are present
+	 */
+	LIBFSNTFS_MFT_RECORD_FRAGMENT_STATUS_COMPLETE		= 0x01,
+
+	/* The MFT record was assembled from multiple fragments
+	 */
+	LIBFSNTFS_MFT_RECORD_FRAGMENT_STATUS_FRAGMENTED		= 0x02,
+
+	/* One or more MFT record fragments or attributes are missing
+	 */
+	LIBFSNTFS_MFT_RECORD_FRAGMENT_STATUS_MISSING_SEGMENT	= 0x04,
+
+	/* The MFT record is incomplete
+	 */
+	LIBFSNTFS_MFT_RECORD_FRAGMENT_STATUS_INCOMPLETE		= 0x08
+};
+
 /* The attribute types
  */
 enum LIBFSNTFS_ATTRIBUTE_TYPES

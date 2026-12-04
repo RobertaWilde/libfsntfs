@@ -7858,11 +7858,22 @@ int info_handle_mft_entry_fprint(
 	libfsntfs_file_entry_t *file_entry  = NULL;
 	static char *function               = "info_handle_mft_entry_fprint";
 	uint64_t base_record_file_reference = 0;
+	uint64_t fragment_file_reference    = 0;
+	uint64_t fragment_mft_entry_index   = 0;
 	uint64_t value_64bit                = 0;
+	uint32_t attribute_type             = 0;
+	uint16_t attribute_identifier       = 0;
+	uint32_t fragmentation_status       = 0;
+	uint8_t fragment_is_present         = 0;
 	int attribute_index                 = 0;
+	int fragment_index                  = 0;
 	int is_allocated                    = 0;
 	int is_corrupted                    = 0;
 	int is_empty                        = 0;
+	int missing_fragment_count          = 0;
+	int missing_fragment_index          = 0;
+	int missing_fragment_ordinal        = 0;
+	int number_of_fragments             = 0;
 	int number_of_attributes            = 0;
 	int result                          = 0;
 
@@ -8068,6 +8079,139 @@ int info_handle_mft_entry_fprint(
 		 "\tNumber of attributes\t\t: %d\n",
 		 number_of_attributes );
 
+		if( libfsntfs_file_entry_get_mft_record_fragmentation_status(
+		     file_entry,
+		     &fragmentation_status,
+		     error ) != 1 )
+		{
+			libcerror_error_set(
+			 error,
+			 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+			 LIBCERROR_RUNTIME_ERROR_GET_FAILED,
+			 "%s: unable to retrieve MFT record fragmentation status.",
+			 function );
+
+			goto on_error;
+		}
+		fprintf(
+		 info_handle->notify_stream,
+		 "\tMFT record fragmentation status\t: " );
+
+		if( ( fragmentation_status & LIBFSNTFS_MFT_RECORD_FRAGMENT_STATUS_MISSING_SEGMENT ) != 0 )
+		{
+			fprintf(
+			 info_handle->notify_stream,
+			 "status MISSING_SEGMENT (0x%02" PRIx32 ")\n",
+			 fragmentation_status );
+		}
+		else if( ( fragmentation_status & LIBFSNTFS_MFT_RECORD_FRAGMENT_STATUS_COMPLETE ) != 0 )
+		{
+			fprintf(
+			 info_handle->notify_stream,
+			 "status COMPLETE (0x%02" PRIx32 ")\n",
+			 fragmentation_status );
+		}
+		else
+		{
+			fprintf(
+			 info_handle->notify_stream,
+			 "status INCOMPLETE (0x%02" PRIx32 ")\n",
+			 fragmentation_status );
+		}
+		if( libfsntfs_file_entry_get_number_of_mft_record_fragments(
+		     file_entry,
+		     &number_of_fragments,
+		     error ) != 1 )
+		{
+			libcerror_error_set(
+			 error,
+			 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+			 LIBCERROR_RUNTIME_ERROR_GET_FAILED,
+			 "%s: unable to retrieve number of MFT record fragments.",
+			 function );
+
+			goto on_error;
+		}
+		fprintf(
+		 info_handle->notify_stream,
+		 "\tNumber of MFT record fragments\t: %d\n",
+		 number_of_fragments );
+
+		for( fragment_index = 0;
+		     fragment_index < number_of_fragments;
+		     fragment_index++ )
+		{
+			if( libfsntfs_file_entry_get_mft_record_fragment_by_index(
+			     file_entry,
+			     fragment_index,
+			     &fragment_file_reference,
+			     &fragment_mft_entry_index,
+			     &fragment_is_present,
+			     error ) != 1 )
+			{
+				libcerror_error_set(
+				 error,
+				 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+				 LIBCERROR_RUNTIME_ERROR_GET_FAILED,
+				 "%s: unable to retrieve MFT record fragment: %d.",
+				 function,
+				 fragment_index );
+
+				goto on_error;
+			}
+			fprintf(
+			 info_handle->notify_stream,
+			 "\tFragment segment #%d\t\t: MFT entry index %" PRIu64 " (%s)\n",
+			 fragment_index,
+			 fragment_mft_entry_index,
+			 ( fragment_is_present != 0 ) ? "present" : "MISSING" );
+		}
+		if( libfsntfs_file_entry_get_number_of_missing_mft_record_fragments(
+		     file_entry,
+		     &missing_fragment_count,
+		     error ) != 1 )
+		{
+			libcerror_error_set(
+			 error,
+			 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+			 LIBCERROR_RUNTIME_ERROR_GET_FAILED,
+			 "%s: unable to retrieve number of missing MFT record fragments.",
+			 function );
+
+			goto on_error;
+		}
+		for( missing_fragment_index = 0;
+		     missing_fragment_index < missing_fragment_count;
+		     missing_fragment_index++ )
+		{
+			if( libfsntfs_file_entry_get_missing_mft_record_fragment_by_index(
+			     file_entry,
+			     missing_fragment_index,
+			     &missing_fragment_ordinal,
+			     &fragment_file_reference,
+			     &fragment_mft_entry_index,
+			     &attribute_type,
+			     &attribute_identifier,
+			     error ) != 1 )
+			{
+				libcerror_error_set(
+				 error,
+				 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+				 LIBCERROR_RUNTIME_ERROR_GET_FAILED,
+				 "%s: unable to retrieve missing MFT record fragment: %d.",
+				 function,
+				 missing_fragment_index );
+
+				goto on_error;
+			}
+			fprintf(
+			 info_handle->notify_stream,
+			 "\tMissing attribute\t\t\t: segment #%d, MFT entry index %" PRIu64 ", type=0x%08" PRIx32 ", identifier=%" PRIu16 " (MISSING)\n",
+			 missing_fragment_ordinal,
+			 fragment_mft_entry_index,
+			 attribute_type,
+			 attribute_identifier );
+		}
 		is_corrupted = libfsntfs_file_entry_is_corrupted(
 		                file_entry,
 		                error );

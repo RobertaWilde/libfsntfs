@@ -1,0 +1,17 @@
+{
+  "root": "/home/dev/feedback/uid66755",
+  "B": "/home/dev/feedback/uid66755",
+  "sha": "e4ffaf4e7f709015c5208cd3b52c8bd9f5006126",
+  "wslDistro": "Ubuntu-26.04",
+  "source": {
+    "owner": "libyal",
+    "repo": "libfsntfs",
+    "sha": "e4ffaf4e7f709015c5208cd3b52c8bd9f5006126"
+  },
+  "fork": {
+    "owner": "RobertaWilde",
+    "repo": "libfsntfs",
+    "cloneUrl": "https://github.com/RobertaWilde/libfsntfs.git"
+  },
+  "at": "2026-12-03T23:02:16.907Z"
+}
